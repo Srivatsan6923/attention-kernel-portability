@@ -687,34 +687,6 @@ def selector(cells: pd.DataFrame, meta: dict, max_depth=4) -> dict:
 
 # --------------------------------------------------------------------------- #
 
-def nsight(path="results/profile") -> pd.DataFrame:
-    """Nsight counters per kernel from scripts/profile.sh output.
-
-    ncu writes one row per kernel per metric. This pivots to one row per
-    kernel and labels it with the backend family.
-    """
-    frames = []
-    for f in glob.glob(os.path.join(path, "*", "ncu.csv")):
-        try:
-            d = pd.read_csv(f, skiprows=lambda i: False, low_memory=False)
-        except Exception:
-            continue
-        cols = {c.lower(): c for c in d.columns}
-        kn, mn, mv = (cols.get("kernel name"), cols.get("metric name"),
-                      cols.get("metric value"))
-        if not (kn and mn and mv):
-            continue
-        d = d[[kn, mn, mv]].rename(columns={kn: "kernel", mn: "metric",
-                                            mv: "value"})
-        d["value"] = pd.to_numeric(d["value"], errors="coerce")
-        w = d.pivot_table(index="kernel", columns="metric", values="value",
-                          aggfunc="median").reset_index()
-        w["gpu_name"] = os.path.basename(os.path.dirname(f)).replace("-", " ")
-        w["backend"] = w.kernel.map(observed_backend)
-        frames.append(w)
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-
-
 def environments(path=None):
     path = path or "results/environment"
     out = {}
@@ -759,9 +731,6 @@ def main(argv=None):
     audit = dispatch_audit(df, IMPLS)
     write("dispatch_audit.parquet", audit)
     write("spread.parquet", spread(cells))
-    ncu = nsight()
-    if len(ncu):
-        write("ncu.parquet", ncu)
 
     gpus = sorted(set(df.gpu_name))
     inv = []

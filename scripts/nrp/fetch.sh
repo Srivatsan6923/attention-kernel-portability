@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copy results off the PVC.
 #
-#   scripts/nrp_fetch.sh [dest]      # default dest: ./results
+#   scripts/nrp/fetch.sh [dest]      # default dest: ./results
 #
 # kubectl cp needs a running container, and the sweep pods have exited. This
 # starts a small CPU-only pod that mounts the volume, copies, and deletes it.

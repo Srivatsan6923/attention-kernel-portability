@@ -1,7 +1,7 @@
 # Sweep one grid as a Job. Interactive pods are removed after 6 h, and a full
 # grid takes longer.
 #
-#   IMAGE=ghcr.io/<user>/akp:v1 scripts/nrp_launch.sh prefill_full 2 2
+#   IMAGE=ghcr.io/<user>/akp:v1 scripts/nrp/launch.sh prefill_full 2 2
 #
 # Launch through that script, which passes envsubst an explicit variable list
 # so JOB_COMPLETION_INDEX reaches the pod unexpanded.

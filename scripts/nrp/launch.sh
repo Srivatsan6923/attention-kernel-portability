@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Launch a grid on NRP.
 #
-#   IMAGE=ghcr.io/<user>/akp:v3 scripts/nrp_launch.sh decode_full [nshards] [par]
-#   GPU=l40 IMAGE=... scripts/nrp_launch.sh decode_full 2 2
+#   IMAGE=ghcr.io/<user>/akp:v3 scripts/nrp/launch.sh decode_full [nshards] [par]
+#   GPU=l40 IMAGE=... scripts/nrp/launch.sh decode_full 2 2
 #
 # GPU picks the device. A100 is a named resource with its own quota. The others
 # are requested as plain nvidia.com/gpu and pinned by node label. The job name
 # includes the device, so two devices can run the same grid at once.
 set -euo pipefail
 
-GRID=${1:?usage: [GPU=a100|a40|a10|l40|l40s|4090] nrp_launch.sh <grid> [nshards] [parallelism]}
+GRID=${1:?usage: [GPU=a100|a40|a10|l40|l40s|4090] launch.sh <grid> [nshards] [parallelism]}
 NSHARDS=${2:-2}
 PAR=${3:-$NSHARDS}
 : "${IMAGE:?set IMAGE to the pushed image reference}"
@@ -62,13 +62,13 @@ export JOBNAME="${GRID//_/-}-$GPU"
 # JOB_COMPLETION_INDEX has to reach the container unexpanded.
 VARS='$IMAGE $GRID $JOBNAME $NSHARDS $PAR $COMPLETIONS $GPU_PRODUCT $GPU_RESOURCE $REQUIRE_GPU $CPU $MEM'
 
-kubectl apply -f scripts/nrp_storage.yaml
+kubectl apply -f scripts/nrp/storage.yaml
 
 # The file holds both Jobs. Split it and wait for prewarm to fill the compile
 # cache before starting the timed sweep, so the two do not compete for GPUs.
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-envsubst "$VARS" < scripts/nrp_job.yaml | awk -v d="$TMP" '/^---$/{n=1; next} {print > (d "/job-" n ".yaml")}'
+envsubst "$VARS" < scripts/nrp/job.yaml | awk -v d="$TMP" '/^---$/{n=1; next} {print > (d "/job-" n ".yaml")}'
 kubectl apply -f "$TMP/job-.yaml"
 echo "waiting for prewarm to finish before starting the sweep..."
 kubectl wait --for=condition=complete "job/akp-prewarm-$JOBNAME" --timeout=43200s
@@ -78,5 +78,5 @@ cat <<EOF
 
 prewarm:  kubectl logs -f job/akp-prewarm-$JOBNAME
 sweep:    kubectl get job akp-sweep-$JOBNAME -w
-results:  scripts/nrp_fetch.sh ./results
+results:  scripts/nrp/fetch.sh ./results
 EOF

@@ -11,7 +11,7 @@ __pycache__/
 results/environment/
 results_container/
 
-# Copied from the cluster by scripts/nrp_fetch.sh
+# Copied from the cluster by scripts/nrp/fetch.sh
 results_a100*/
 results_live/
 smoketest/

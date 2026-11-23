@@ -39,9 +39,11 @@ akp/                    benchmark and analysis package
   run.py, preflight.py  sweep runner and per-GPU readiness check
   analysis.py           raw measurements -> per-configuration results
   ledger.py             the headline numbers, with intervals and coverage
-  figures*.py           figures
+  figures.py            the three figures in figures/
+  vendor/               the Triton fused-attention tutorial kernel
 env/                    pinned Docker image for the sweeps
-scripts/                running sweeps on a cluster or a single rented GPU
+scripts/                sweeps on a single GPU host, provenance and NUMA checks
+  nrp/                  the same sweeps as Kubernetes jobs
 tests/                  unit tests
 figures/                the three main figures (PDF and PNG)
 paper/main.pdf          the paper
@@ -60,7 +62,7 @@ sha256sum -c SHA256SUMS.txt
 unzip akp-measurements-v1.zip
 python -m akp.analysis ../akp-measurements-v1/raw --out results/processed
 python -m akp.ledger
-python -m akp.figures_portability results/processed --out figures
+python -m akp.figures results/processed --out figures
 ```
 
 `python -m akp.ledger` prints every headline number with its interval and
@@ -79,7 +81,7 @@ python -m akp.analysis results/raw
 ```
 
 `scripts/run_gpu.sh` runs the full sweep on a single GPU host, and the
-`scripts/nrp_*` files run it as a Kubernetes job. Pin each process to the GPU's
+files in `scripts/nrp/` run it as a Kubernetes job. Pin each process to the GPU's
 NUMA node; on a two-socket host this cut run-to-run variation by more than
 three times.
 
