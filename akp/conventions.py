@@ -1,7 +1,7 @@
 """Shared presentation settings: colours, status labels and cell-key parsing.
 
 No metrics are computed here. analysis.py produces the numbers, and this module
-keeps the paper and the website using the same colours and labels.
+keeps every figure using the same colours and labels.
 """
 from __future__ import annotations
 

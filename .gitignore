@@ -6,7 +6,7 @@ __pycache__/
 .venv/
 *.ncu-rep
 *.nsys-rep
-Attention_Kernel_Portability_Project_Plan.docx
+*.docx
 .buildlog.txt
 results/environment/
 results_container/
@@ -23,18 +23,7 @@ env/wheels/*.whl
 results_fetch/
 results_h100_unpinned/
 
-# Astro build output and deps
-site/node_modules/
-site/dist/
-site/.astro/
-
-# Tectonic binary, downloaded from its releases page
-paper/tectonic.exe
-paper/probe.*
-
-# Generated figures. The tracked copies are in site/public/figures.
+# Generated figures. The tracked copies are in figures/.
 results/figures/
 files.zip
 
-# Output of paper/arxiv.sh
-paper/arxiv/

@@ -1,9 +1,9 @@
-"""The main result ledger. The paper, README and website all quote it.
+"""The main result ledger: every headline number the README and paper quote.
 
 Each headline number is computed once here, with its subset, numerator,
 denominator, interval and coverage.
 
-    python paper/ledger.py                      # results/processed -> ledger.{json,md}
+    python -m akp.ledger                        # results/processed -> ledger.{json,md}
 
 Conventions:
 
@@ -379,7 +379,7 @@ def main():
           % (pct(d["prefill_fwd"]), d["prefill_fwd"]["k"], d["prefill_fwd"]["n"],
              pct(d["decode"]), d["decode"]["k"], d["decode"]["n"]), ""]
 
-    out_md = os.path.join(ROOT, "paper", "ledger.md")
+    out_md = os.path.join(proc, "ledger.md")
     io.open(out_md, "w", encoding="utf8", newline="\n").write("\n".join(m) + "\n")
     print("wrote %s and %s" % (out_json, out_md))
     print("\n".join(m[4:]))

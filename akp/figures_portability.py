@@ -1,12 +1,14 @@
-"""Figures 1 and 2 of the paper, also shown on the website.
+"""The three portability figures in figures/, also used in the paper.
 
-Figure 1 is the share of configurations with a separated winner per GPU, with
-the margin sensitivity beside it. Figure 2 is the winner-change rate across GPU
-pairs and the distribution of what reusing a choice costs on another GPU.
+figA_separation: the share of configurations with a separated winner per GPU,
+with the margin sensitivity beside it.
+figB_transfer: the winner-change rate across GPU pairs and the distribution of
+what reusing a choice costs on another GPU.
+figC_build: wins by GPU, split by whether flash-attn ships native code for it.
 
-Both read results/processed/ledger.json, so they match the paper's numbers.
+The first two read results/processed/ledger.json, so they match the ledger.
 
-    python -m akp.figures_portability results/processed --out site/public/figures
+    python -m akp.figures_portability results/processed --out figures
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ sys.path.insert(0, ROOT)
 
 from akp.figures import _style, save as save_pdf  # noqa: E402
 from akp.analysis import PRACTICAL, per_cell_median, usable  # noqa: E402
-from paper.ledger import build_index, mode_of, regime_of, short  # noqa: E402
+from akp.ledger import build_index, mode_of, regime_of, short  # noqa: E402
 
 COL_PRE = "#3b6ea5"
 COL_DEC = "#b5651d"
@@ -34,7 +36,7 @@ COL_GREY = "#9a9a9a"
 
 
 def save(fig, out, name):
-    """The paper reads the PDF and the website reads the PNG, so write both."""
+    """Write a PDF for print and a PNG for the README."""
     fig.savefig(os.path.join(out, name.replace(".pdf", ".png")), dpi=200,
                 metadata={"Software": None})
     return save_pdf(fig, out, name)
@@ -236,7 +238,7 @@ def fig_build(rows, out, name="figC_build.pdf"):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("processed", nargs="?", default="results/processed")
-    ap.add_argument("--out", default="results/figures")
+    ap.add_argument("--out", default="figures")
     a = ap.parse_args(argv)
 
     L = json.load(open(os.path.join(a.processed, "ledger.json"), encoding="utf8"))

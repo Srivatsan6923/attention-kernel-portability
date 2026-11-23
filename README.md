@@ -1,69 +1,96 @@
 # Attention Kernel Portability
 
 Does the fastest attention backend on one GPU stay the fastest on another?
-I benchmarked 10 prefill and 6 decode implementations on six NVIDIA GPUs (A10,
-A100, L40, L40S, H100, RTX 5090), measuring forward prefill and single-token
-KV-cache decode separately.
 
-[Paper](paper/main.pdf) · [Article](https://srivatsan6923.github.io/projects/attention-kernel-portability/) · [Result ledger](paper/ledger.md)
+This repository benchmarks 10 prefill and 6 KV-cache decode implementations
+(FlashAttention-2 and 3, FlashInfer, cuDNN, Triton, PyTorch SDPA and others) on
+six NVIDIA GPUs: A100, A10, L40, L40S, H100 and RTX 5090.
 
-## Results
+**[Paper (PDF)](paper/main.pdf)** · **[Article](https://srivatsan6923.github.io/projects/attention-kernel-portability/)** · **[Measurements (v1.2)](https://github.com/Srivatsan6923/attention-kernel-portability/releases/tag/v1.2)**
 
-A backend counts as the winner only if the runner-up is at least 10% slower and
-the lower bound of a 95% bootstrap interval on that ratio is above 1.
+## Findings
 
-| | Forward prefill | Decode |
+A backend counts as the winner of a configuration only if the runner-up is at
+least 10% slower and a 95% bootstrap interval on that gap stays above 1.
+
+| | Prefill | Decode |
 |---|---:|---:|
-| Configurations with a winner by that rule | 128/447 (28.6%) | 409/1,203 (34.0%) |
-| Of those, winner changes across Ampere/Ada/Hopper | 27/64 (42.2%) | 29/289 (10.0%) |
-| Median cost of reusing the source GPU's choice | 1.002× | 1.000× |
-| 95th percentile of that cost | 1.610× | 1.325× |
+| Configurations with a clear winner | 28.6% | 34.0% |
+| Winner changes between Ampere, Ada and Hopper GPUs | 27 of 64 (42%) | 29 of 289 (10%) |
+| Cost of reusing another GPU's choice, median | 1.00× | 1.00× |
+| Cost of reusing another GPU's choice, worst 5% | 1.61× | 1.32× |
 
-Most configurations have no clear winner. Where there is one, it changes often
-between GPUs in prefill and rarely in decode. Reusing another GPU's choice
-usually costs little at the median, but the tail is large, and in 85/590
-prefill and 287/1,974 decode cases the chosen backend could not run on the
-target GPU at all.
+- **Most configurations have no clear winner.** The top two backends are
+  usually within a few percent of each other.
+- **Prefill winners change between GPUs about four times as often as decode
+  winners.** Decode kernels all run close to the same memory-bandwidth limit.
+- **The winners line up with how each library was built.** FlashAttention-2
+  wins on GPUs where flash-attn ships native code and rarely where it runs code
+  built for the A100.
 
-## Smoke test
+![Wins by GPU, split by whether flash-attn ships native code](figures/figC_build.png)
+
+## Repository layout
+
+```
+akp/                    benchmark and analysis package
+  impls.py              the attention implementations behind one interface
+  bench.py, check.py    timing, correctness checks and kernel tracing
+  run.py, preflight.py  sweep runner and per-GPU readiness check
+  analysis.py           raw measurements -> per-configuration results
+  ledger.py             the headline numbers, with intervals and coverage
+  figures*.py           figures
+env/                    pinned Docker image for the sweeps
+scripts/                running sweeps on a cluster or a single rented GPU
+tests/                  unit tests
+figures/                the three main figures (PDF and PNG)
+paper/main.pdf          the paper
+```
+
+## Reproduce the analysis
+
+The measurements are in release
+[v1.2](https://github.com/Srivatsan6923/attention-kernel-portability/releases/tag/v1.2)
+with SHA-256 checksums. No GPU is needed for this part; it takes about two
+minutes on a CPU.
 
 ```bash
 pip install -e ".[dev]"
+sha256sum -c SHA256SUMS.txt
+unzip akp-measurements-v1.zip
+python -m akp.analysis ../akp-measurements-v1/raw --out results/processed
+python -m akp.ledger
+python -m akp.figures_portability results/processed --out figures
+```
+
+`python -m akp.ledger` prints every headline number with its interval and
+coverage. `DATA_README.md` in the release lists the values it should print.
+
+## Run new measurements
+
+Use the pinned image in `env/Dockerfile`. A quick check of the pipeline on one
+GPU:
+
+```bash
 pytest tests/ -q
 python -m akp.preflight
 python -m akp.run --grid smoke
 python -m akp.analysis results/raw
 ```
 
-This checks the pipeline, not the study. Use the pinned image in
-`env/Dockerfile`. Full-run scripts are in `scripts/`.
-
-## Reproduce
-
-The measurements are in release
-[v1.2](https://github.com/Srivatsan6923/attention-kernel-portability/releases/tag/v1.2)
-with SHA-256 checksums. Download the assets there, then rebuild the analysis:
-
-```bash
-sha256sum -c SHA256SUMS.txt
-unzip akp-measurements-v1.zip
-python -m akp.analysis ../akp-measurements-v1/raw --out results/processed
-python paper/ledger.py
-python -m akp.figures_portability results/processed --out site/public/figures
-python -m akp.webdata results/processed site/public/data/web.json
-```
-
-This takes about two minutes on a CPU. `DATA_README.md` in the release lists
-the counts the ledger should print. Collecting new measurements needs the six
-GPUs.
+`scripts/run_gpu.sh` runs the full sweep on a single GPU host, and the
+`scripts/nrp_*` files run it as a Kubernetes job. Pin each process to the GPU's
+NUMA node; on a two-socket host this cut run-to-run variation by more than
+three times.
 
 ## Scope
 
-Latency is a single attention call with inputs already prepared, not request
-latency, tokens/s or end-to-end TTFT. Each GPU was measured on its own host, so
-host differences are not separated from GPU differences. Kernel traces were
-captured for 66.5% of successful runs, and the rest are unverified.
+Latency is one attention call with inputs already in place, not end-to-end
+serving latency. Each GPU was measured on its own host, so every comparison is
+a ranking within one GPU. The Triton kernel is the fused-attention tutorial
+kernel with a BF16 change; FlashAttention and FlashInfer are the unmodified
+libraries.
 
-The Triton path is the fused-attention tutorial kernel with a BF16 change.
-FlashAttention and FlashInfer are the unmodified libraries. The harness,
-correctness checks and analysis are mine.
+## License
+
+See [LICENSE](LICENSE).
