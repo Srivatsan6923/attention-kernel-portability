@@ -182,6 +182,57 @@ def fig_transfer(L, rows, out, name="figB_transfer.pdf"):
     return save(fig, out, name)
 
 
+def fig_build(rows, out, name="figC_build.pdf"):
+    """Wins by GPU, split by whether flash-attn ships native code for it.
+
+    Left: FlashAttention-2's share of forward-prefill winners. Right: among
+    decode configurations won by SDPA or flash-attn's KV-cache kernel, the share
+    SDPA wins. Both read the per-configuration winners, separated or not.
+    """
+    rec = build_index(per_cell_median(usable(rows)))
+    devs = ["A100", "A10", "L40", "L40S", "H100", "RTX 5090"]
+    native = {"A100": True, "A10": False, "L40": False, "L40S": False,
+              "H100": True, "RTX 5090": True}
+    pre = {g: [0, 0] for g in devs}
+    dec = {g: [0, 0] for g in devs}
+    for (g, c), r in rec.items():
+        g = short(g)
+        if g not in pre:
+            continue
+        if regime_of(c) == "prefill" and mode_of(c) == "fwd":
+            pre[g][1] += 1
+            pre[g][0] += r["winner"] == "P4-fa2"
+        elif regime_of(c) == "decode" and r["winner"] in ("D2-sdpa", "D3-fa-kvcache"):
+            dec[g][1] += 1
+            dec[g][0] += r["winner"] == "D2-sdpa"
+
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.4), sharey=True)
+    x = np.arange(len(devs))
+    for ax, counts, title in (
+            (axes[0], pre, "A  FlashAttention-2 share of prefill wins"),
+            (axes[1], dec, "B  SDPA share of decode wins vs flash-attn")):
+        vals = [100.0 * counts[g][0] / max(counts[g][1], 1) for g in devs]
+        for xi, g, val in zip(x, devs, vals):
+            ax.bar(xi, val, 0.62, color=COL_DEC if native[g] else "white",
+                   edgecolor=COL_DEC, hatch=None if native[g] else "////",
+                   linewidth=0.9, zorder=3)
+            ax.text(xi, val + 2, "%d/%d" % tuple(counts[g]), ha="center",
+                    va="bottom", fontsize=5.5, color="#333")
+        ax.set_xticks(x)
+        ax.set_xticklabels(devs, rotation=20, ha="right")
+        ax.set_ylim(0, 100)
+        ax.set_title(title, loc="left")
+    axes[0].set_ylabel("share of wins (%)")
+    from matplotlib.patches import Patch
+    axes[1].legend(handles=[
+        Patch(facecolor=COL_DEC, edgecolor=COL_DEC, label="flash-attn native"),
+        Patch(facecolor="white", edgecolor=COL_DEC, hatch="////",
+              label="flash-attn runs sm_80 code")],
+        frameon=False, loc="upper right", fontsize=6)
+    print("  build split: prefill %s; decode %s" % (pre, dec))
+    return save(fig, out, name)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("processed", nargs="?", default="results/processed")
@@ -194,6 +245,7 @@ def main(argv=None):
     _style()
     fig_separation(L, a.out)
     fig_transfer(L, rows, a.out)
+    fig_build(rows, a.out)
     return 0
 
 

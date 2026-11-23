@@ -42,35 +42,39 @@
 \maketitle
 
 \begin{abstract}
-We study whether an attention backend selected on one GPU remains a good choice
-on another. We benchmark forward prefill and single-token KV-cache decode on six
-NVIDIA GPUs with fixed library versions. A backend is the separated winner of a
-configuration when the runner-up is at least 10\% slower and the lower bound of
-a 95\% bootstrap interval on the latency ratio exceeds 1. This holds in 128 of
-447 forward-prefill and 409 of 1{,}203 decode configurations. Among separated
-comparisons across Ampere, Ada and Hopper GPUs, the winner changes in 27 of 64
-prefill comparisons and 29 of 289 decode comparisons. Reusing the source GPU's
-choice on the target costs a median 1.002$\times$ for prefill and 1.000$\times$
-for decode, with 95th percentiles of 1.610$\times$ and 1.325$\times$. In some
-cases the source's choice cannot run on the target at all, and we report those
-separately. Each GPU was measured on its own host, so the results do not
-separate architecture from host effects.
+Serving engines pick an attention backend from a fixed preference order, and
+that order is usually tuned on one GPU. We ask whether the choice carries over
+to other GPUs. We time 10 forward-prefill and 6 KV-cache decode implementations
+over 403 configurations on six NVIDIA GPUs, from Ampere to Blackwell, under one
+pinned software stack. A backend counts as the winner only when it leads the
+runner-up by at least 10\% and a 95\% bootstrap interval on that lead stays
+above 1. Most configurations have no such winner. Where two GPUs both have one,
+the prefill winner changes in 27 of 64 comparisons across Ampere, Ada and
+Hopper, but the decode winner changes in only 29 of 289. Reusing another GPU's
+choice costs nothing at the median, but the worst 5\% of reused choices are at
+least 1.61$\times$ slower than the best backend for prefill and 1.32$\times$ for
+decode. The winners line up with which GPUs each library ships native code for.
+Prefill backends should therefore be chosen per GPU, while decode choices mostly
+carry over as long as the backend is available on the new GPU.
 \end{abstract}
 
 \section{Introduction}
 
 A practitioner choosing an attention kernel usually reads a benchmark run on a
-single GPU. Does the winner of that benchmark stay the winner on a different
-GPU?
+single GPU. Serving engines encode the same habit: vLLM \citep{kwon2023vllm} and
+SGLang \citep{zheng2024sglang} choose an attention backend from a built-in
+preference order that depends mainly on the GPU generation. That order is
+right only if a backend's ranking belongs to the kernel. If it belongs to the
+kernel and the GPU together, an order tuned on one GPU can be wrong on the next.
 
-Serving systems usually assume it does. They fix an attention backend by a
-preference order and use that order on every device they deploy to. If the
-ranking is a property of the kernel, that is fine. If it is a property of the
-kernel and device together, an order tuned on one GPU may be wrong on another.
+The gap can be large. At batch 4 and 256 tokens, PyTorch's memory-efficient
+attention is the clear prefill winner on an A100. On an H100 the same call
+takes 125~\us{}, while cuDNN does the same work in 36~\us{}.
 
-We time 10 prefill and 6 decode implementations over 403 configurations on the
-six GPUs in Table~\ref{tab:devices}. The 73{,}230 attempts give 11{,}835 usable
-(GPU, configuration, implementation) medians.\footnote{Code:
+We measure how often this happens. We time 10 prefill and 6 decode
+implementations over 403 configurations on the six GPUs in
+Table~\ref{tab:devices}, giving 11{,}835 usable (GPU, configuration,
+implementation) medians.\footnote{Code:
 \url{https://github.com/Srivatsan6923/attention-kernel-portability}. The
 measurements are in release
 \url{https://github.com/Srivatsan6923/attention-kernel-portability/releases/tag/v1.2}
@@ -78,36 +82,40 @@ with SHA-256 checksums.}
 Every claim compares a ranking within one device against the ranking within
 another. We never claim that one device is faster than another.
 
-The study makes two contributions. The first is a measurement protocol that
-records which kernel actually ran and names a winner only when it is separated
-from the runner-up. The second is the finding that a backend choice holds only
-for the GPU, regime and library versions it was measured on.
+We find three things. First, most configurations have no clear winner, and a
+raw comparison of two benchmark tables overstates how often the winner changes,
+because most of those changes are between tied backends. Second, once ties are
+removed, prefill winners change between GPUs about four times as often as
+decode winners, and the cost of reusing a prefill choice has a long tail.
+Third, the winners line up with which GPUs each installed library ships native
+code for, so a ranking describes a particular build as much as a particular
+kernel. We close with what this means for choosing backends in a serving stack.
 
 \section{Background and related work}
 
-FlashAttention \citep{dao2022flashattention} keeps the $N \times N$ score matrix
-out of HBM and is evaluated on A100. FlashAttention-2
-\citep{dao2023flashattention2} is also evaluated on A100, and FlashAttention-3
-\citep{shah2024flashattention3} targets H100 only. Each reports results on the
-GPU its authors measured, which is the practice this study tests.
-Flash-Decoding \citep{dao2023flashdecoding} adds split-KV for single-token
-queries on A100, and FlashInfer \citep{ye2025flashinfer} builds it into a
-serving engine evaluated on A100 and H100.
+Most attention-kernel and serving papers report results on one or two GPUs,
+usually an A100 or an H100. FlashAttention \citep{dao2022flashattention},
+FlashAttention-2 \citep{dao2023flashattention2} and Flash-Decoding
+\citep{dao2023flashdecoding} are evaluated on A100, FlashAttention-3
+\citep{shah2024flashattention3} targets H100 only, and FlashInfer
+\citep{ye2025flashinfer} reports A100 and H100. Compiler and kernel benchmarks
+follow the same pattern: TorchInductor \citep{ansel2024pytorch2}, which
+generates Triton \citep{tillet2019triton}, and TritonBench
+\citep{li2025tritonbench} use one A100, and KernelBench
+\citep{ouyang2025kernelbench} one L40S. Serving systems such as vLLM
+\citep{kwon2023vllm}, SGLang \citep{zheng2024sglang}, Sarathi-Serve
+\citep{agrawal2024sarathi}, DistServe \citep{zhong2024distserve} and Splitwise
+\citep{patel2024splitwise} are likewise evaluated on A100 or H100. None of this
+is a flaw in those papers, but it means a practitioner on a different GPU is
+reading someone else's ranking.
 
-Compiler and kernel benchmarks follow the same pattern. The PyTorch 2 paper
-\citep{ansel2024pytorch2} evaluates TorchInductor, which generates Triton
-\citep{tillet2019triton}, on one A100. KernelBench \citep{ouyang2025kernelbench}
-profiles 250 PyTorch workloads on an L40S, and TritonBench
-\citep{li2025tritonbench} evaluates 184 Triton operators on an A100. Serving
-systems such as vLLM \citep{kwon2023vllm}, Sarathi-Serve
-\citep{agrawal2024sarathi} and DistServe \citep{zhong2024distserve} are
-evaluated on A100, and Splitwise \citep{patel2024splitwise} on A100 and H100.
-TVM \citep{chen2018tvm} and Ansor \citep{zheng2020ansor} instead search for an
-implementation per target, which treats the best implementation as a property
-of the hardware. In HPC the question is well studied.
-\citet{williams2009roofline} give per-architecture performance ceilings, and
-\citet{pennycook2016metric} and \citet{deakin2019portability} define
-performance portability over a stated set of platforms.
+Two lines of work treat the best implementation as a property of the hardware.
+TVM \citep{chen2018tvm} and Ansor \citep{zheng2020ansor} search for an
+implementation per target, and in HPC, \citet{williams2009roofline} give
+per-architecture performance ceilings while \citet{pennycook2016metric} and
+\citet{deakin2019portability} define performance portability over a stated set
+of platforms. We apply that view to the attention backends a serving engine
+actually chooses between.
 
 \section{Study design}
 
@@ -204,15 +212,11 @@ backend on the target. When $b^{*}_{g,c} \notin \mathcal{B}_{h,c}$ the ratio is
 undefined. We count those cases and never substitute the target's own best.
 
 \paragraph{Correctness gate.} Every implementation is checked against a
-reference, and only rows that pass enter a ranking. Of 73{,}230 attempts,
-54{,}213 (74.0\%) completed with status \code{OK}. Of those, 54{,}098 passed
-the check and are eligible. The other 115 belong to one class that was never
-checked on its own device and are excluded. Of the remaining attempts, 16{,}326
-were \code{UNSUPPORTED}, 1{,}590 were skipped by an out-of-memory predictor,
-950 raised a run-time error (all FlashInfer on the RTX 5090,
-Section~\ref{sec:mech}), and 151 ran out of memory despite passing the
-predictor. No correctness check failed. Table~\ref{tab:avail} breaks these
-outcomes down by implementation.
+reference, and only measurements that pass enter a ranking. No check failed;
+115 measurements from one class that was never checked on its own GPU are
+excluded. Of 73{,}230 attempts, 54{,}213 completed; most of the rest are configurations a
+library does not support or that would not fit in memory.
+Table~\ref{tab:avail} gives the outcomes by implementation.
 
 \begin{table}[tb]
 \centering
@@ -278,26 +282,19 @@ RTX 5090.}
 
 \section{Dispatch validation}
 
-A latency says something about a kernel only if that kernel actually ran. We
-tried to record the launched kernel names for every timed row and got a
-readable trace for 36{,}054 of the 54{,}213 \code{OK} attempts (66.5\%).
-Grouping rows by the fields that decide dispatch (implementation, GPU, head
-dimension, dtype, GQA ratio, mode and launch) gives 651 dispatch classes, and
-625 of them (96.0\%) have at least one traced row. A class confirms the kernel
-family only. Within a class the exact kernel can change with batch, for example
-between \code{flash\_fwd\_splitkv\_combine} and \code{flash\_fwd}, but the
-family is always the one requested.
+A latency says something about a kernel only if that kernel actually ran, so we
+recorded the launched kernel names alongside the timings. Two thirds of
+completed measurements (66.5\%) have a readable trace, covering 625 of the 651
+combinations of implementation, GPU and shape parameters that decide which
+kernel is dispatched. Among traced measurements, the requested kernel family
+ran in 99.55\% of cases. The 162 exceptions cluster, with 66 of them from the
+SDPA memory-efficient backend on H100. We treat untraced measurements as
+unknown rather than as matching.
 
-Among traced rows, the requested kernel family is missing from the trace in 162
-cases, a mismatch rate of 0.449\%. Over all \code{OK} rows that is 0.299\%. We
-treat the untraced 33.5\% as unknown, not as matching. The mismatches cluster,
-with 66 of the 162 coming from the SDPA memory-efficient backend on H100.
-
-For TorchInductor, 3{,}645 of 17{,}537 Inductor rows recorded the
-\code{fuse\_attention} counter, and it was 0 on every one of them across all six
-GPUs. Inductor's attention-fusion pattern therefore never fired on those rows.
-The counter does not tell the whole story, though. 45 traced Inductor rows on
-H100, from 6 distinct cells, did launch a flash kernel.
+The trace also shows that a compiler's own counters can mislead. TorchInductor's
+\code{fuse\_attention} counter was zero on every measurement that recorded it,
+on all six GPUs, yet 45 traced Inductor measurements on H100 launched a flash
+kernel.
 
 \section{Portability}
 \label{sec:port}
@@ -343,7 +340,16 @@ backends that only one GPU could run, such as FlashAttention-3, and it does not
 lower the prefill rate. Figure~\ref{fig:transfer} shows what reusing a choice costs.
 The median reused choice is 1.002$\times$ the target's best in prefill and
 1.000$\times$ in decode, but the 95th percentiles are 1.61$\times$ and
-1.32$\times$.
+1.32$\times$, and 27.5\% of reused prefill choices are more than 10\% slower
+than the target's best.
+
+\paragraph{The largest prefill costs land on the H100.} Choices made on the
+A100, A10 or L40 cost up to 3.5$\times$ on the H100 at the 95th percentile, far
+more than any other target. Almost all of these are short sequences of 256 to
+1{,}024 tokens, where the source GPU's winner was one of the SDPA backends and
+the H100's fastest was cuDNN at about 36~\us{}. The two most common upgrade
+paths in practice, A100 to H100 and L40 to H100, changed winner in every
+configuration separated on both GPUs (4 of 4 and 8 of 8).
 
 \paragraph{The RTX 5090.} The lower half of Table~\ref{tab:flips} repeats the
 calculation for the five pairs that include the RTX 5090. Decode changes winner
@@ -380,8 +386,26 @@ pairs.}
 \label{tab:flips}
 \end{table}
 
-\section{Backend availability}
+\section{Why the rankings move}
 \label{sec:mech}
+
+\paragraph{Prefill depends on length even on one GPU.} On the H100, at batch 4,
+32 heads, head dimension 128 and BF16, cuDNN is fastest at 256 tokens
+(36~\us{} against 84~\us{} for FlashAttention-3), while FlashAttention-3 is
+fastest from 1{,}024 tokens up and leads cuDNN by 10.6\% at 8{,}192 tokens
+(3{,}311 against 3{,}663~\us{}). FlashAttention-3's time barely changes between
+256 and 1{,}024 tokens (84, 124 and 108~\us{}) while the work grows sixteen-fold,
+which suggests a fixed per-call cost sets its time at short lengths.
+
+\paragraph{Decode runs into the same memory limit.} At batch 32 and 16{,}384
+tokens on the H100, the FlashAttention-2 KV-cache kernel moves an effective
+2.49~TB/s of KV data, 83\% of the copy bandwidth measured on that host. When
+every competitive kernel is that close to the same ceiling, there is little room
+for the ranking to change between GPUs, which is consistent with the low decode
+winner-change rate. At batch 1 the picture differs: the same kernel takes about
+102~\us{} at every KV length, a fixed cost rather than a bandwidth limit, and
+FlashInfer is faster at 512 tokens but grows with the cache to 860~\us{} at
+16{,}384.
 
 \paragraph{FlashInfer produced no timing on the RTX 5090.} FlashInfer is the
 decode winner on 128 of 191 cells on A10, 133 of 192 on A100, 131 of 244 on H100
@@ -398,12 +422,33 @@ installed library was built for. Over forward prefill, FlashAttention-2 wins 35
 of 72 cells on A100 and 13 of 72 on the RTX 5090, both of which have native
 code, but 2 of 72 on L40 and none on A10 or L40S, which run A100 code under
 binary compatibility. On H100 it wins none of 87, and FlashAttention-3 wins 48.
-The pattern matches the packaging, but we did not rebuild flash-attn for the
-missing targets, so we do not claim the packaging causes it. FlashInfer
+
+Decode gives a sharper version of the same comparison. PyTorch's SDPA decode
+path dispatches to PyTorch's own bundled build of the FlashAttention-2 kernels
+(confirmed in the kernel trace), so SDPA against flash-attn's KV-cache kernel
+is one algorithm in two builds. Where both builds have native code (A100, H100,
+RTX 5090), flash-attn wins far more of the decode configurations won by either
+of the two: 59 to 0, 78 to 5 and 137 to 17. Where only PyTorch's build is native (A10, L40, L40S), SDPA wins
+21 to 20, 73 to 27 and 106 to 37 (Figure~\ref{fig:build}). The pattern matches
+the packaging in both regimes. We did not rebuild flash-attn for the missing
+targets, so we do not claim the packaging causes it; that rebuild is the direct
+test. FlashInfer
 compiles its kernels at run time, so its coverage depends on the host toolkit.
 Every other library in the audit ships native sm\_120 code built with the same
 CUDA 12.8, so the toolkit can target sm\_120 and the FlashInfer failure remains
 unexplained.
+
+\begin{figure*}[tb]
+\centering
+\includegraphics[width=\textwidth]{figC_build.pdf}
+\caption{Wins by GPU, split by whether flash-attn 2.8.3 ships native code for
+that GPU (solid) or runs code built for sm\_80 (hatched). Left, the share of
+forward-prefill configurations where FlashAttention-2 is fastest; on H100,
+FlashAttention-3 takes 48 of 87 instead. Right, among decode configurations won
+by either SDPA or flash-attn's KV-cache kernel, the share SDPA wins. Counts
+include configurations without a separated winner.}
+\label{fig:build}
+\end{figure*}
 
 \begin{table}[tb]
 \centering
@@ -431,6 +476,21 @@ for that target.}
 \label{tab:prov}
 \end{table}
 
+\section{Implications for serving}
+\label{sec:implications}
+
+The results suggest a simple policy for a fleet with more than one GPU type.
+Prefill backends should be selected per GPU, and per prompt-length range,
+because that is where winners change and where the reuse tail is long; a short
+sweep over the served prompt lengths at deployment is enough, and both vLLM and
+SGLang expose an override for it. Decode defaults mostly carry over, but each
+new GPU and toolkit needs a check that the preferred backend runs at all, since
+availability, not speed, caused the largest decode changes here. Listing the
+GPU targets in the installed wheels with \code{cuobjdump} explains rankings
+that otherwise look arbitrary. Finally, a ranking should not change a
+configuration unless the winner is separated: most winner changes in a raw
+comparison are between tied backends.
+
 \section{Threats to validity}
 \label{sec:threats}
 
@@ -439,7 +499,7 @@ device differences are mixed with host differences. A100 prefill was
 re-measured on a second host because the first run kept too few repeats. Every
 ranking is formed within one GPU and one regime, so no comparison mixes the two
 hosts, and their measured memory bandwidths agree within 0.05\%. A10 and A100 decode ran a
-few days before the other runs, on an earlier harness version whose timing
+few days before the other runs, on an earlier version of the benchmark code whose timing
 code is identical.
 
 \paragraph{Small separated samples.} Requiring a separated winner on both GPUs
@@ -463,12 +523,15 @@ call, not end-to-end serving latency, on GPUs from one vendor.
 
 \section{Conclusion}
 
-In the tested configurations, the fastest forward-prefill backend changed
-across Ampere, Ada and Hopper GPUs much more often than the fastest decode
-backend. The median cost of reusing a choice was small, but the upper tail and
-the cases where the choice could not run at all mean the median is not enough
-to pick a backend. Backend choices should be measured on the GPU and workload
-they will serve, with uncertainty and coverage reported.
+Across six GPUs and one pinned software stack, the fastest forward-prefill
+backend changed between Ampere, Ada and Hopper GPUs about four times as often as
+the fastest decode backend. Decode kernels run close to the same memory limit,
+so their ranking is stable; prefill kernels are tuned for particular GPUs, and
+their wins line up with which GPUs each library ships native code for. Reusing a
+choice costs nothing at the median, but the prefill tail reaches 1.6$\times$
+and some choices do not run on the new GPU at all. A backend ranking therefore
+describes a kernel, a GPU and a build together, and benchmark reports should
+state all three along with the uncertainty of the ranking.
 
 \bibliography{custom}
 

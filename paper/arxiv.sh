@@ -34,7 +34,8 @@ cp "$HERE"/main.tex "$HERE"/acl.sty "$HERE"/acl_natbib.bst \
    "$HERE"/custom.bib "$OUT/src"/
 cp "$BBL/paper/main.bbl" "$OUT/src"/
 cp "$HERE"/../site/public/figures/figA_separation.pdf \
-   "$HERE"/../site/public/figures/figB_transfer.pdf "$OUT/src"/
+   "$HERE"/../site/public/figures/figB_transfer.pdf \
+   "$HERE"/../site/public/figures/figC_build.pdf "$OUT/src"/
 # Point \graphicspath at the submission directory, in the copy only.
 sed -i \
     -e '/^% The figures are the PDFs the website also serves\.$/d' \
