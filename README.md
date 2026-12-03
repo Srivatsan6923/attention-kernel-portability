@@ -23,12 +23,14 @@ least 10% slower and a 95% bootstrap interval on that gap stays above 1.
 - **Most configurations have no clear winner.** The top two backends are
   usually within a few percent of each other.
 - **Prefill winners change between GPUs about four times as often as decode
-  winners.** Decode kernels all run close to the same memory-bandwidth limit.
-- **The winners line up with how each library was built.** FlashAttention-2
-  wins on GPUs where flash-attn ships native code and rarely where it runs code
-  built for the A100.
+  winners.** At large batch the leading decode kernels run close to the
+  memory-bandwidth limit, which leaves little room for the ranking to change.
+- **Short calls measure the host as well as the GPU.** Eager timings of short
+  calls can be dominated by launch overhead: a batch-1 decode call on the H100
+  takes about 102 µs eager and 10–13 µs in a CUDA graph. 14 of the 27 prefill
+  winner changes are calls under 100 µs.
 
-![Wins by GPU, split by whether flash-attn ships native code](figures/figC_build.png)
+![Winner-change rate and reuse cost](figures/figB_transfer.png)
 
 ## Repository layout
 
@@ -88,8 +90,9 @@ three times.
 ## Scope
 
 Latency is one attention call with inputs already in place, not end-to-end
-serving latency. Each GPU was measured on its own host, so every comparison is
-a ranking within one GPU. The Triton kernel is the fused-attention tutorial
+serving latency. Every comparison is a ranking within one GPU. The Python
+packages are identical on every GPU, but the drivers differ (570 to 595), and
+some repeats ran as parallel jobs whose host is not recorded. The Triton kernel is the fused-attention tutorial
 kernel with a BF16 change; FlashAttention and FlashInfer are the unmodified
 libraries.
 
