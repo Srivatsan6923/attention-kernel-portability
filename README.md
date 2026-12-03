@@ -6,7 +6,7 @@ This repository benchmarks 10 prefill and 6 KV-cache decode implementations
 (FlashAttention-2 and 3, FlashInfer, cuDNN, Triton, PyTorch SDPA and others) on
 six NVIDIA GPUs: A100, A10, L40, L40S, H100 and RTX 5090.
 
-**[Paper (PDF)](paper/main.pdf)** · **[Article](https://srivatsan6923.github.io/projects/attention-kernel-portability/)** · **[Measurements (v1.2)](https://github.com/Srivatsan6923/attention-kernel-portability/releases/tag/v1.2)**
+**[Paper (PDF)](paper/main.pdf)** · **[Article](https://srivatsan6923.github.io/projects/attention-kernel-portability/)** · **[Measurements (v1.3)](https://github.com/Srivatsan6923/attention-kernel-portability/releases/tag/v1.3)**
 
 ## Findings
 
@@ -54,7 +54,7 @@ paper/main.pdf          the paper
 ## Reproduce the analysis
 
 The measurements are in release
-[v1.2](https://github.com/Srivatsan6923/attention-kernel-portability/releases/tag/v1.2)
+[v1.3](https://github.com/Srivatsan6923/attention-kernel-portability/releases/tag/v1.3)
 with SHA-256 checksums. No GPU is needed for this part; it takes about two
 minutes on a CPU.
 
